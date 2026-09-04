@@ -1,6 +1,9 @@
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
 const activeTabIds = new Set();
+// タブIDとルールID（連番）の対応表
+const tabToRuleIdMap = new Map();
+let nextRuleId = 1;
 
 function updateBadge(tabId) {
   if (activeTabIds.has(tabId)) {
@@ -11,13 +14,13 @@ function updateBadge(tabId) {
   }
 }
 
-// ページ側にUA偽装スクリプトを速攻で差し込む関数
+// ページ側にUA偽装スクリプトを差し込む
 async function injectUAScript(tabId) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tabId },
       injectImmediately: true,
-      world: "MAIN", // ページのJavaScript実行空間（MAIN）で直接上書きする
+      world: "MAIN",
       func: (ua) => {
         const defineUA = (obj) => {
           try {
@@ -37,10 +40,18 @@ async function injectUAScript(tabId) {
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
 
-  // 通信ヘッダー（HTTP Request Header）の書き換え
+  // 既にルールがある場合は一旦削除
+  if (tabToRuleIdMap.has(tabId)) {
+    await disableIphoneMode(tabId);
+  }
+
+  // ユニークなルールIDを割り当てる（1以上の連番）
+  const ruleId = nextRuleId++;
+  tabToRuleIdMap.set(tabId, ruleId);
+
   await chrome.declarativeNetRequest.updateSessionRules({
     addRules: [{
-      id: tabId,
+      id: ruleId, // ★修正: タブIDではなく連番のruleIdを使用
       priority: 1,
       action: {
         type: "modifyHeaders",
@@ -52,7 +63,6 @@ async function enableIphoneMode(tabId) {
       },
       condition: {
         tabIds: [tabId],
-        // 全ての通信種別（メインフレーム、JS、画像等）を対象にする
         resourceTypes: [
           "main_frame", "sub_frame", "stylesheet", "script", 
           "image", "font", "object", "xmlhttprequest", "ping", 
@@ -68,9 +78,13 @@ async function enableIphoneMode(tabId) {
 async function disableIphoneMode(tabId) {
   activeTabIds.delete(tabId);
 
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [tabId]
-  });
+  const ruleId = tabToRuleIdMap.get(tabId);
+  if (ruleId) {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [ruleId]
+    });
+    tabToRuleIdMap.delete(tabId);
+  }
 
   updateBadge(tabId);
 }
@@ -86,13 +100,6 @@ chrome.action.onClicked.addListener(async (tab) => {
     await enableIphoneMode(tab.id);
     await injectUAScript(tab.id);
     chrome.tabs.reload(tab.id);
-  }
-});
-
-// ナビゲーション開始（リロード時など）にもスクリプトを再注入
-chrome.webNavigation?.onCommitted?.addListener((details) => {
-  if (details.frameId === 0 && activeTabIds.has(details.tabId)) {
-    injectUAScript(details.tabId);
   }
 });
 
