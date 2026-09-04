@@ -17,6 +17,16 @@ async function loadSettings() {
   document.getElementById('viewHeight').value = settings.viewHeight;
   document.getElementById('enableSizeSpoof').checked = settings.enableSizeSpoof;
   document.getElementById('debugOverlay').checked = settings.debugOverlay;
+
+  updateSizeInputsState(settings.enableSizeSpoof);
+}
+
+function updateSizeInputsState(enabled) {
+  const inputs = document.getElementById('sizeInputs').querySelectorAll('input');
+  inputs.forEach(input => {
+    input.disabled = !enabled;
+    input.style.opacity = enabled ? "1" : "0.5";
+  });
 }
 
 async function saveSettings() {
@@ -37,3 +47,6 @@ async function saveSettings() {
 
 document.addEventListener('DOMContentLoaded', loadSettings);
 document.getElementById('saveBtn').addEventListener('click', saveSettings);
+document.getElementById('enableSizeSpoof').addEventListener('change', (e) => {
+  updateSizeInputsState(e.target.checked);
+});
