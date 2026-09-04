@@ -5,6 +5,7 @@ const DEFAULT_SETTINGS = {
   uaString: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
   viewWidth: "390",
   viewHeight: "844",
+  enableSizeSpoof: true,
   debugOverlay: false
 };
 
@@ -14,6 +15,7 @@ async function loadSettings() {
   document.getElementById('uaString').value = settings.uaString;
   document.getElementById('viewWidth').value = settings.viewWidth;
   document.getElementById('viewHeight').value = settings.viewHeight;
+  document.getElementById('enableSizeSpoof').checked = settings.enableSizeSpoof;
   document.getElementById('debugOverlay').checked = settings.debugOverlay;
 }
 
@@ -22,6 +24,7 @@ async function saveSettings() {
     uaString: document.getElementById('uaString').value,
     viewWidth: document.getElementById('viewWidth').value,
     viewHeight: document.getElementById('viewHeight').value,
+    enableSizeSpoof: document.getElementById('enableSizeSpoof').checked,
     debugOverlay: document.getElementById('debugOverlay').checked
   };
 
