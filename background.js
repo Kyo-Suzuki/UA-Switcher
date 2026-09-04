@@ -1,7 +1,6 @@
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
 const activeTabIds = new Set();
-const tabToRuleIdMap = new Map();
 
 function updateTabBadge(tabId) {
   if (!tabId) return;
@@ -13,15 +12,7 @@ function updateTabBadge(tabId) {
   }
 }
 
-async function getUniqueRuleId() {
-  const existingRules = await chrome.declarativeNetRequest.getSessionRules();
-  const usedIds = new Set(existingRules.map(r => r.id));
-  let id = 1;
-  while (usedIds.has(id)) { id++; }
-  return id;
-}
-
-// JS注入関数（allFrames & frameId対応）
+// JS注入（MAINワールド）
 async function injectUAScript(tabId, frameId = 0) {
   try {
     await chrome.scripting.executeScript({
@@ -34,7 +25,6 @@ async function injectUAScript(tabId, frameId = 0) {
             Object.defineProperty(obj, prop, { get: () => val, configurable: true });
           } catch (e) {}
         };
-        // navigator直下およびプロトタイプチェーンの両方を確実に上書き
         defineProp(navigator, 'userAgent', ua);
         defineProp(navigator, 'appVersion', ua.replace('Mozilla/', ''));
         defineProp(navigator, 'platform', 'iPhone');
@@ -45,39 +35,23 @@ async function injectUAScript(tabId, frameId = 0) {
       },
       args: [IPHONE_UA]
     });
-  } catch (e) {
-    // 画面がまだ準備できていないタイミング等のエラーは無視
-  }
+  } catch (e) {}
 }
 
-// 1. ナビゲーション確定時（最速タイミング）
-chrome.webNavigation.onCommitted.addListener((details) => {
-  if (activeTabIds.has(details.tabId)) {
-    injectUAScript(details.tabId, details.frameId);
-  }
-});
-
-// 2. タブ更新・読み込み中（onCommittedを取りこぼした場合のバックアップ）
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  updateTabBadge(tabId);
-  
-  // loadingが始まった瞬間、およびURL変更時に確実にJSを再注入
-  if (activeTabIds.has(tabId) && (changeInfo.status === 'loading' || changeInfo.url)) {
-    injectUAScript(tabId, 0);
-  }
-});
-
+// iPhoneモード有効化 (タブID = ルールID)
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
-  await disableIphoneMode(tabId);
-  activeTabIds.add(tabId);
 
-  const ruleId = await getUniqueRuleId();
-  tabToRuleIdMap.set(tabId, ruleId);
+  // 既存ルールを安全に一回削除 (タブIDを直接IDに指定)
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [tabId]
+    });
+  } catch (e) {}
 
   await chrome.declarativeNetRequest.updateSessionRules({
     addRules: [{
-      id: ruleId,
+      id: tabId, // タブIDをそのままルールIDとして使用
       priority: 1,
       action: {
         type: "modifyHeaders",
@@ -101,47 +75,49 @@ async function enableIphoneMode(tabId) {
   updateTabBadge(tabId);
 }
 
+// iPhoneモード解除
 async function disableIphoneMode(tabId) {
   activeTabIds.delete(tabId);
-  const ruleId = tabToRuleIdMap.get(tabId);
-  if (ruleId) {
-    try {
-      await chrome.declarativeNetRequest.updateSessionRules({
-        removeRuleIds: [ruleId]
-      });
-    } catch (e) {}
-    tabToRuleIdMap.delete(tabId);
-  }
+
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [tabId] // タブIDを指定して確実にピンポイント削除
+    });
+  } catch (e) {}
+
   updateTabBadge(tabId);
 }
 
-// アイコンクリック切り替え（通信ルールの反映完了を確実に待ってからリロード）
+// アイコンクリック切り替え
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
+
   if (activeTabIds.has(tab.id)) {
     await disableIphoneMode(tab.id);
   } else {
     await enableIphoneMode(tab.id);
   }
-  chrome.tabs.reload(tab.id);
+
+  // 強制スーパーリロード（キャッシュ破棄）
+  chrome.tabs.reload(tab.id, { bypassCache: true });
 });
 
-// ナビゲーション開始（HTML取得直後・DOM生成前）の最速タイミングで注入
+// ナビゲーション確定時（最速注入）
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (activeTabIds.has(details.tabId)) {
-    injectUAScript(details.tabId);
+    injectUAScript(details.tabId, details.frameId);
   }
 });
 
-// タブ状態管理
-chrome.tabs.onActivated.addListener((activeInfo) => {
-  updateTabBadge(activeInfo.tabId);
-});
-
+// タブ更新時
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   updateTabBadge(tabId);
+  if (activeTabIds.has(tabId) && (changeInfo.status === 'loading' || changeInfo.url)) {
+    injectUAScript(tabId, 0);
+  }
 });
 
+// 子タブ継承
 chrome.tabs.onCreated.addListener(async (newTab) => {
   if (!newTab.openerTabId || newTab.pendingUrl === "chrome://newtab/" || newTab.url === "chrome://newtab/") {
     return;
@@ -151,8 +127,7 @@ chrome.tabs.onCreated.addListener(async (newTab) => {
   }
 });
 
+// タブ削除時クリーンアップ
 chrome.tabs.onRemoved.addListener((tabId) => {
-  if (activeTabIds.has(tabId)) {
-    disableIphoneMode(tabId);
-  }
+  disableIphoneMode(tabId);
 });
