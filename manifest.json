@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "このタブだけiPhone化",
+  "name": "UA Switcher",
   "version": "0.3.5",
   "permissions": [
     "activeTab",
@@ -14,7 +14,7 @@
     "<all_urls>"
   ],
   "action": {
-    "default_title": "iPhone表示切り替え"
+    "default_title": "UA Switcher"
   },
   "background": {
     "service_worker": "background.js"

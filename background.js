@@ -39,7 +39,7 @@ async function updateTabBadge(tabId) {
   try {
     const active = await isTabActive(tabId);
     if (active) {
-      await chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
+      await chrome.action.setBadgeText({ tabId: tabId, text: "UA" });
       await chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
     } else {
       await chrome.action.setBadgeText({ tabId: tabId, text: "" });
@@ -129,7 +129,7 @@ async function injectUAScript(tabId, frameId = 0) {
   }
 }
 
-// iPhoneモード有効化
+// UA偽装モード有効化
 async function enableIphoneMode(tabId) {
   await readyPromise;
 
@@ -169,7 +169,7 @@ async function enableIphoneMode(tabId) {
   }
 }
 
-// iPhoneモード解除
+// UA偽装モード解除
 async function disableIphoneMode(tabId) {
   await readyPromise;
 
