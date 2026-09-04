@@ -145,7 +145,7 @@ async function enableIphoneMode(tabId) {
           requestHeaders: [{
             header: "User-Agent",
             operation: "set",
-            value: IPHONE_UA
+            value: (await chrome.storage.sync.get({ uaString: DEFAULT_SETTINGS.uaString })).uaString
           }]
         },
         condition: {
