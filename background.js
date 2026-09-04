@@ -5,21 +5,8 @@ const DEFAULT_SETTINGS = {
   viewHeight: "844"
 };
 
-const activeTabIds = new Set();
-
-// SW起動時（または再起動時）にDNRルールから activeTabIds を復元する処理
-const readyPromise = (async () => {
-  try {
-    const rules = await chrome.declarativeNetRequest.getSessionRules();
-    activeTabIds.clear();
-    for (const rule of rules) {
-      // rule.id に tabId を割り当てているため、IDをそのままSetに復元
-      activeTabIds.add(rule.id);
-    }
-  } catch (e) {
-    console.error("DNRルールの復元に失敗しました:", e);
-  }
-})();
+// 状態管理をメモリ(Set)から排除し、DNRルールを正本とする
+const readyPromise = Promise.resolve();
 
 // 指定したタブにDNRセッションルールが存在するか確認する（正本判定）
 async function isTabActive(tabId) {
@@ -52,16 +39,22 @@ async function updateTabBadge(tabId) {
 
 // JS注入処理（MAINワールド）
 async function injectUAScript(tabId, frameId = 0) {
+  let settings;
   try {
-    // ストレージから現在の設定を取得
-    const settings = await chrome.storage.sync.get({
+    // ストレージから現在の設定を取得し、失敗した場合はデフォルト値を適用する
+    settings = await chrome.storage.sync.get({
       uaString: DEFAULT_SETTINGS.uaString,
       viewWidth: DEFAULT_SETTINGS.viewWidth,
       viewHeight: DEFAULT_SETTINGS.viewHeight,
       enableSizeSpoof: true,
       debugOverlay: false
     });
+  } catch (e) {
+    console.error("[injectUAScript] ストレージ取得失敗、デフォルト値を適用します:", e);
+    settings = { ...DEFAULT_SETTINGS, enableSizeSpoof: true, debugOverlay: false };
+  }
 
+  try {
     await chrome.scripting.executeScript({
       target: { tabId: tabId, frameIds: [frameId] },
       injectImmediately: true,
@@ -159,12 +152,9 @@ async function enableIphoneMode(tabId) {
       }]
     });
 
-    // DNR更新成功時のみ Set を更新
-    activeTabIds.add(tabId);
     await updateTabBadge(tabId);
   } catch (e) {
     console.error(`[enableIphoneMode] DNRルールの更新失敗 (tabId: ${tabId}):`, e);
-    activeTabIds.delete(tabId);
     await updateTabBadge(tabId);
   }
 }
@@ -181,7 +171,6 @@ async function disableIphoneMode(tabId) {
     console.error(`[disableIphoneMode] ルールの削除失敗 (tabId: ${tabId}):`, e);
   }
 
-  activeTabIds.delete(tabId);
   await updateTabBadge(tabId);
 }
 
@@ -203,7 +192,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 // ナビゲーション確定時（最速タイミング注入）
 chrome.webNavigation.onCommitted.addListener(async (details) => {
   await readyPromise;
-  if (activeTabIds.has(details.tabId)) {
+  if (await isTabActive(details.tabId)) {
     injectUAScript(details.tabId, details.frameId);
   }
 });
@@ -213,7 +202,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   await readyPromise;
   await updateTabBadge(tabId);
 
-  if (activeTabIds.has(tabId) && (changeInfo.status === 'loading' || changeInfo.url)) {
+  if ((await isTabActive(tabId)) && (changeInfo.status === 'loading' || changeInfo.url)) {
     // サブフレーム等も含めたメインウィンドウ側の注入
     injectUAScript(tabId, 0);
   }
@@ -231,7 +220,7 @@ chrome.tabs.onCreated.addListener(async (newTab) => {
   if (!newTab.openerTabId || newTab.pendingUrl === "chrome://newtab/" || newTab.url === "chrome://newtab/") {
     return;
   }
-  if (activeTabIds.has(newTab.openerTabId)) {
+  if (await isTabActive(newTab.openerTabId)) {
     await enableIphoneMode(newTab.id);
     // ルール登録完了後にリロードし、サーバーへの最初のリクエストに確実にiPhoneヘッダーを乗せる
     if (newTab.id) {
@@ -249,22 +238,16 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // content_script からの注入リクエスト処理
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "REQUEST_UA_INJECTION") {
-    const tabId = sender.tab?.id;
-    if (tabId) {
-      // 最速注入のため、まずはキャッシュ(Set)で判定
-      if (activeTabIds.has(tabId)) {
-        injectUAScript(tabId, 0);
-      } else {
-        // キャッシュにない場合は正本を確認し、有効ならキャッシュに追加して注入
-        isTabActive(tabId).then(active => {
-          if (active) {
-            activeTabIds.add(tabId);
-            injectUAScript(tabId, 0);
-          }
-        });
+    (async () => {
+      const tabId = sender.tab?.id;
+      if (tabId) {
+        // 正本(DNRルール)を確認して注入
+        if (await isTabActive(tabId)) {
+          injectUAScript(tabId, 0);
+        }
       }
-    }
-    sendResponse({ status: "processed" });
+      sendResponse({ status: "processed" });
+    })();
   }
   return true;
 });
