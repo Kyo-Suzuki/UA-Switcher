@@ -189,3 +189,26 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await readyPromise;
   await disableIphoneMode(tabId);
 });
+
+// content_script からの注入リクエスト処理
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === "REQUEST_UA_INJECTION") {
+    const tabId = sender.tab?.id || message.tabId;
+    if (tabId) {
+      // activeTabIds (キャッシュ) または isTabActive (正本) で判定
+      if (activeTabIds.has(tabId)) {
+        injectUAScript(tabId, 0);
+      } else {
+        // キャッシュにない場合は正本を確認して注入
+        isTabActive(tabId).then(active => {
+          if (active) {
+            activeTabIds.add(tabId);
+            injectUAScript(tabId, 0);
+          }
+        });
+      }
+    }
+    sendResponse({ status: "processed" });
+  }
+  return true;
+});
