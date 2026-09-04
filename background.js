@@ -1,11 +1,13 @@
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
+// ONのタブIDを保持
 const activeTabIds = new Set();
-// タブIDとルールID（連番）の対応表
 const tabToRuleIdMap = new Map();
 let nextRuleId = 1;
 
-function updateBadge(tabId) {
+// 確実に対象タブのバッジ（見た目）を更新・固定する
+function refreshBadge(tabId) {
+  if (!tabId) return;
   if (activeTabIds.has(tabId)) {
     chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
     chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
@@ -14,7 +16,7 @@ function updateBadge(tabId) {
   }
 }
 
-// ページ側にUA偽装スクリプトを差し込む
+// ページ側にUA偽装JSを注入
 async function injectUAScript(tabId) {
   try {
     await chrome.scripting.executeScript({
@@ -37,21 +39,21 @@ async function injectUAScript(tabId) {
   } catch (e) {}
 }
 
+// iPhoneモード有効化
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
 
-  // 既にルールがある場合は一旦削除
   if (tabToRuleIdMap.has(tabId)) {
     await disableIphoneMode(tabId);
+    activeTabIds.add(tabId); // 再登録
   }
 
-  // ユニークなルールIDを割り当てる（1以上の連番）
   const ruleId = nextRuleId++;
   tabToRuleIdMap.set(tabId, ruleId);
 
   await chrome.declarativeNetRequest.updateSessionRules({
     addRules: [{
-      id: ruleId, // ★修正: タブIDではなく連番のruleIdを使用
+      id: ruleId,
       priority: 1,
       action: {
         type: "modifyHeaders",
@@ -72,9 +74,10 @@ async function enableIphoneMode(tabId) {
     }]
   });
 
-  updateBadge(tabId);
+  refreshBadge(tabId);
 }
 
+// iPhoneモード解除
 async function disableIphoneMode(tabId) {
   activeTabIds.delete(tabId);
 
@@ -86,10 +89,10 @@ async function disableIphoneMode(tabId) {
     tabToRuleIdMap.delete(tabId);
   }
 
-  updateBadge(tabId);
+  refreshBadge(tabId);
 }
 
-// アイコンクリックで切替
+// クリック時
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
 
@@ -103,17 +106,29 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
-// 親タブからの引き継ぎ
+// ★追加：タブの状態が更新された時（リロード・ページ遷移時）にバッジとスクリプトを再適用
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (activeTabIds.has(tabId)) {
+    refreshBadge(tabId);
+    if (changeInfo.status === 'loading') {
+      injectUAScript(tabId);
+    }
+  }
+});
+
+// ★追加：アクティブタブ切り替え時にも必ずバッジを更新
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  refreshBadge(activeInfo.tabId);
+});
+
+// 子タブへの継承
 chrome.tabs.onCreated.addListener(async (newTab) => {
   if (newTab.openerTabId && activeTabIds.has(newTab.openerTabId)) {
     await enableIphoneMode(newTab.id);
   }
 });
 
-chrome.tabs.onActivated.addListener((activeInfo) => {
-  updateBadge(activeInfo.tabId);
-});
-
+// タブ削除時クリーンアップ
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (activeTabIds.has(tabId)) {
     disableIphoneMode(tabId);
