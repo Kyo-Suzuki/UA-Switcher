@@ -1,17 +1,19 @@
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
-// ONのタブIDを保持
 const activeTabIds = new Set();
 const tabToRuleIdMap = new Map();
 let nextRuleId = 1;
 
-// 確実に対象タブのバッジ（見た目）を更新・固定する
-function refreshBadge(tabId) {
+// 指定したタブのバッジ状態を明示的に更新する関数
+function updateTabBadge(tabId) {
   if (!tabId) return;
+  
   if (activeTabIds.has(tabId)) {
+    // ONのタブ：個別タブIDに対して「iOS」バッジを付与
     chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
     chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
   } else {
+    // OFFのタブ：バッジをクリア
     chrome.action.setBadgeText({ tabId: tabId, text: "" });
   }
 }
@@ -45,7 +47,7 @@ async function enableIphoneMode(tabId) {
 
   if (tabToRuleIdMap.has(tabId)) {
     await disableIphoneMode(tabId);
-    activeTabIds.add(tabId); // 再登録
+    activeTabIds.add(tabId);
   }
 
   const ruleId = nextRuleId++;
@@ -74,7 +76,7 @@ async function enableIphoneMode(tabId) {
     }]
   });
 
-  refreshBadge(tabId);
+  updateTabBadge(tabId);
 }
 
 // iPhoneモード解除
@@ -89,10 +91,10 @@ async function disableIphoneMode(tabId) {
     tabToRuleIdMap.delete(tabId);
   }
 
-  refreshBadge(tabId);
+  updateTabBadge(tabId);
 }
 
-// クリック時
+// アイコンクリック時
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
 
@@ -106,19 +108,17 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
-// ★追加：タブの状態が更新された時（リロード・ページ遷移時）にバッジとスクリプトを再適用
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (activeTabIds.has(tabId)) {
-    refreshBadge(tabId);
-    if (changeInfo.status === 'loading') {
-      injectUAScript(tabId);
-    }
-  }
+// ★修正核心1：アクティブなタブが切り替わった瞬間に、切り替え先のタブのバッジを強制再描画
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  updateTabBadge(activeInfo.tabId);
 });
 
-// ★追加：アクティブタブ切り替え時にも必ずバッジを更新
-chrome.tabs.onActivated.addListener((activeInfo) => {
-  refreshBadge(activeInfo.tabId);
+// ★修正核心2：タブの更新・読み込み時にも確実にバッジを維持
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  updateTabBadge(tabId);
+  if (activeTabIds.has(tabId) && changeInfo.status === 'loading') {
+    injectUAScript(tabId);
+  }
 });
 
 // 子タブへの継承
