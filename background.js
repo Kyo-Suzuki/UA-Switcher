@@ -2,6 +2,21 @@ const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleW
 
 const activeTabIds = new Set();
 
+// SW起動時（または再起動時）にDNRルールから activeTabIds を復元する処理
+const readyPromise = (async () => {
+  try {
+    const rules = await chrome.declarativeNetRequest.getSessionRules();
+    activeTabIds.clear();
+    for (const rule of rules) {
+      // rule.id に tabId を割り当てているため、IDをそのままSetに復元
+      activeTabIds.add(rule.id);
+    }
+  } catch (e) {
+    console.error("DNRルールの復元に失敗しました:", e);
+  }
+})();
+
+// バッジ状態の更新
 function updateTabBadge(tabId) {
   if (!tabId) return;
   if (activeTabIds.has(tabId)) {
@@ -12,7 +27,7 @@ function updateTabBadge(tabId) {
   }
 }
 
-// JS注入（MAINワールド）
+// JS注入処理（MAINワールド）
 async function injectUAScript(tabId, frameId = 0) {
   try {
     await chrome.scripting.executeScript({
@@ -35,62 +50,79 @@ async function injectUAScript(tabId, frameId = 0) {
       },
       args: [IPHONE_UA]
     });
-  } catch (e) {}
+  } catch (e) {
+    // コンテキスト消失等のエラーは無視
+  }
 }
 
-// iPhoneモード有効化 (タブID = ルールID)
+// iPhoneモード有効化
 async function enableIphoneMode(tabId) {
-  activeTabIds.add(tabId);
+  await readyPromise;
 
-  // 既存ルールを安全に一回削除 (タブIDを直接IDに指定)
+  // 1. まず既存ルールを確実にクリア（エラーハンドリング付き）
   try {
     await chrome.declarativeNetRequest.updateSessionRules({
       removeRuleIds: [tabId]
     });
-  } catch (e) {}
+  } catch (e) {
+    console.error(`[enableIphoneMode] 古いルールの削除失敗 (tabId: ${tabId}):`, e);
+  }
 
-  await chrome.declarativeNetRequest.updateSessionRules({
-    addRules: [{
-      id: tabId, // タブIDをそのままルールIDとして使用
-      priority: 1,
-      action: {
-        type: "modifyHeaders",
-        requestHeaders: [{
-          header: "User-Agent",
-          operation: "set",
-          value: IPHONE_UA
-        }]
-      },
-      condition: {
-        tabIds: [tabId],
-        resourceTypes: [
-          "main_frame", "sub_frame", "stylesheet", "script", 
-          "image", "font", "object", "xmlhttprequest", "ping", 
-          "csp_report", "media", "websocket", "other"
-        ]
-      }
-    }]
-  });
+  // 2. DNRルールを追加（API呼び出しの成功を確認してから Set に追加）
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      addRules: [{
+        id: tabId, // タブIDを直接ルールIDとして採用
+        priority: 1,
+        action: {
+          type: "modifyHeaders",
+          requestHeaders: [{
+            header: "User-Agent",
+            operation: "set",
+            value: IPHONE_UA
+          }]
+        },
+        condition: {
+          tabIds: [tabId],
+          resourceTypes: [
+            "main_frame", "sub_frame", "stylesheet", "script", 
+            "image", "font", "object", "xmlhttprequest", "ping", 
+            "csp_report", "media", "websocket", "other"
+          ]
+        }
+      }]
+    });
 
-  updateTabBadge(tabId);
+    // DNR追加成功時のみ Set を更新（状態アトミック化）
+    activeTabIds.add(tabId);
+    updateTabBadge(tabId);
+  } catch (e) {
+    console.error(`[enableIphoneMode] DNRルールの追加失敗 (tabId: ${tabId}):`, e);
+    activeTabIds.delete(tabId);
+    updateTabBadge(tabId);
+  }
 }
 
 // iPhoneモード解除
 async function disableIphoneMode(tabId) {
-  activeTabIds.delete(tabId);
+  await readyPromise;
 
   try {
     await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [tabId] // タブIDを指定して確実にピンポイント削除
+      removeRuleIds: [tabId]
     });
-  } catch (e) {}
+  } catch (e) {
+    console.error(`[disableIphoneMode] ルールの削除失敗 (tabId: ${tabId}):`, e);
+  }
 
+  activeTabIds.delete(tabId);
   updateTabBadge(tabId);
 }
 
 // アイコンクリック切り替え
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
+  await readyPromise;
 
   if (activeTabIds.has(tab.id)) {
     await disableIphoneMode(tab.id);
@@ -98,27 +130,38 @@ chrome.action.onClicked.addListener(async (tab) => {
     await enableIphoneMode(tab.id);
   }
 
-  // 強制スーパーリロード（キャッシュ破棄）
+  // キャッシュ無視でスーパーリロード
   chrome.tabs.reload(tab.id, { bypassCache: true });
 });
 
-// ナビゲーション確定時（最速注入）
-chrome.webNavigation.onCommitted.addListener((details) => {
+// ナビゲーション確定時（最速タイミング注入）
+chrome.webNavigation.onCommitted.addListener(async (details) => {
+  await readyPromise;
   if (activeTabIds.has(details.tabId)) {
     injectUAScript(details.tabId, details.frameId);
   }
 });
 
-// タブ更新時
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+// タブ更新時（バックアップ注入 & バッジ更新）
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  await readyPromise;
   updateTabBadge(tabId);
+
   if (activeTabIds.has(tabId) && (changeInfo.status === 'loading' || changeInfo.url)) {
+    // サブフレーム等も含めたメインウィンドウ側の注入
     injectUAScript(tabId, 0);
   }
 });
 
-// 子タブ継承
+// タブ切り替え（アクティブ化）時バッジ更新
+chrome.tabs.onActivated.addListener(async (activeInfo) => {
+  await readyPromise;
+  updateTabBadge(activeInfo.tabId);
+});
+
+// 子タブ継承（リンク遷移時）
 chrome.tabs.onCreated.addListener(async (newTab) => {
+  await readyPromise;
   if (!newTab.openerTabId || newTab.pendingUrl === "chrome://newtab/" || newTab.url === "chrome://newtab/") {
     return;
   }
@@ -128,6 +171,7 @@ chrome.tabs.onCreated.addListener(async (newTab) => {
 });
 
 // タブ削除時クリーンアップ
-chrome.tabs.onRemoved.addListener((tabId) => {
-  disableIphoneMode(tabId);
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await readyPromise;
+  await disableIphoneMode(tabId);
 });
