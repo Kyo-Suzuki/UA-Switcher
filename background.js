@@ -59,18 +59,10 @@ async function injectUAScript(tabId, frameId = 0) {
 async function enableIphoneMode(tabId) {
   await readyPromise;
 
-  // 1. まず既存ルールを確実にクリア（エラーハンドリング付き）
   try {
+    // removeRuleIds と addRules を1回の呼び出しにまとめ、IPC回数を削減してレースコンディションを軽減する
     await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [tabId]
-    });
-  } catch (e) {
-    console.error(`[enableIphoneMode] 古いルールの削除失敗 (tabId: ${tabId}):`, e);
-  }
-
-  // 2. DNRルールを追加（API呼び出しの成功を確認してから Set に追加）
-  try {
-    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [tabId],
       addRules: [{
         id: tabId, // タブIDを直接ルールIDとして採用
         priority: 1,
@@ -85,19 +77,19 @@ async function enableIphoneMode(tabId) {
         condition: {
           tabIds: [tabId],
           resourceTypes: [
-            "main_frame", "sub_frame", "stylesheet", "script", 
-            "image", "font", "object", "xmlhttprequest", "ping", 
+            "main_frame", "sub_frame", "stylesheet", "script",
+            "image", "font", "object", "xmlhttprequest", "ping",
             "csp_report", "media", "websocket", "other"
           ]
         }
       }]
     });
 
-    // DNR追加成功時のみ Set を更新（状態アトミック化）
+    // DNR更新成功時のみ Set を更新
     activeTabIds.add(tabId);
     updateTabBadge(tabId);
   } catch (e) {
-    console.error(`[enableIphoneMode] DNRルールの追加失敗 (tabId: ${tabId}):`, e);
+    console.error(`[enableIphoneMode] DNRルールの更新失敗 (tabId: ${tabId}):`, e);
     activeTabIds.delete(tabId);
     updateTabBadge(tabId);
   }
@@ -167,6 +159,10 @@ chrome.tabs.onCreated.addListener(async (newTab) => {
   }
   if (activeTabIds.has(newTab.openerTabId)) {
     await enableIphoneMode(newTab.id);
+    // ルール登録完了後にリロードし、サーバーへの最初のリクエストに確実にiPhoneヘッダーを乗せる
+    if (newTab.id) {
+      chrome.tabs.reload(newTab.id, { bypassCache: true });
+    }
   }
 });
 
