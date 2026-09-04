@@ -50,3 +50,16 @@ document.getElementById('saveBtn').addEventListener('click', saveSettings);
 document.getElementById('enableSizeSpoof').addEventListener('change', (e) => {
   updateSizeInputsState(e.target.checked);
 });
+
+document.getElementById('defaultBtn').addEventListener('click', async () => {
+  // デフォルト設定を適用（デバッグ表示はOFF）
+  const defaults = { ...DEFAULT_SETTINGS, debugOverlay: false };
+  await chrome.storage.sync.set(defaults);
+  
+  // UIを更新
+  await loadSettings();
+  
+  const status = document.getElementById('status');
+  status.textContent = "デフォルト設定に戻しました";
+  setTimeout(() => { status.textContent = ""; }, 2000);
+});

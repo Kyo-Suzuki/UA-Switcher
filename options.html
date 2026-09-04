@@ -83,6 +83,23 @@
     .btn-save:hover {
       background-color: #0077ed;
     }
+    .btn-default {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      background-color: #e5e5ea;
+      color: #1d1d1f;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+      margin-top: 10px;
+    }
+    .btn-default:hover {
+      background-color: #d1d1d6;
+    }
     .status {
       text-align: center;
       margin-top: 15px;
@@ -126,6 +143,7 @@
     </div>
 
     <button id="saveBtn" class="btn-save">設定を保存</button>
+    <button id="defaultBtn" class="btn-default">デフォルトに戻す</button>
     <div id="status" class="status"></div>
   </div>
   <script src="options.js"></script>
