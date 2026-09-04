@@ -176,10 +176,17 @@ async function disableIphoneMode(tabId) {
 
 // アイコンクリック切り替え
 chrome.action.onClicked.addListener(async (tab) => {
-  // アイコンクリックでサイドパネルを開く
-  if (tab.windowId) {
-    await chrome.sidePanel.open({ windowId: tab.windowId });
+  if (!tab.id) return;
+  await readyPromise;
+
+  if (await isTabActive(tab.id)) {
+    await disableIphoneMode(tab.id);
+  } else {
+    await enableIphoneMode(tab.id);
   }
+
+  // キャッシュ無視でスーパーリロード
+  chrome.tabs.reload(tab.id, { bypassCache: true });
 });
 
 // ナビゲーション確定時（最速タイミング注入）
