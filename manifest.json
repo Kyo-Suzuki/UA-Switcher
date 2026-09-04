@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "このタブだけiPhone化",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "permissions": [
     "activeTab",
     "declarativeNetRequest",
@@ -21,7 +21,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content_script.js"],
+      "js": ["ua_injector.js"],
       "run_at": "document_start",
       "all_frames": true
     }

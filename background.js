@@ -193,13 +193,13 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // content_script からの注入リクエスト処理
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "REQUEST_UA_INJECTION") {
-    const tabId = sender.tab?.id || message.tabId;
+    const tabId = sender.tab?.id;
     if (tabId) {
-      // activeTabIds (キャッシュ) または isTabActive (正本) で判定
+      // 最速注入のため、まずはキャッシュ(Set)で判定
       if (activeTabIds.has(tabId)) {
         injectUAScript(tabId, 0);
       } else {
-        // キャッシュにない場合は正本を確認して注入
+        // キャッシュにない場合は正本を確認し、有効ならキャッシュに追加して注入
         isTabActive(tabId).then(active => {
           if (active) {
             activeTabIds.add(tabId);
