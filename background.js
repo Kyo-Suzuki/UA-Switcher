@@ -37,7 +37,7 @@ async function injectUAScript(tabId) {
   } catch (e) {}
 }
 
-// 被らない新しいルールIDを安全に取得する関数
+// 被らない新しいルールIDを安全に取得
 async function getUniqueRuleId() {
   const existingRules = await chrome.declarativeNetRequest.getSessionRules();
   const usedIds = new Set(existingRules.map(r => r.id));
@@ -52,11 +52,9 @@ async function getUniqueRuleId() {
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
 
-  // 既存のこのタブ用ルールがあれば安全に削除
   await disableIphoneMode(tabId);
-  activeTabIds.add(tabId); // disableで消えるので再保持
+  activeTabIds.add(tabId);
 
-  // 被らないIDを動的に取得
   const ruleId = await getUniqueRuleId();
   tabToRuleIdMap.set(tabId, ruleId);
 
@@ -130,9 +128,15 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
-// 子タブへの継承
+// ★修正核心：ジャンプ（リンク遷移）による子タブ生成時のみ判定
 chrome.tabs.onCreated.addListener(async (newTab) => {
-  if (newTab.openerTabId && activeTabIds.has(newTab.openerTabId)) {
+  // 新しい空タブ（chrome://newtab など）が開かれた場合は絶対引き継がない
+  if (!newTab.openerTabId || newTab.pendingUrl === "chrome://newtab/" || newTab.url === "chrome://newtab/") {
+    return;
+  }
+
+  // 親タブがiOSモードで、かつ元のページ上のリンクから開いた場合のみ引き継ぐ
+  if (activeTabIds.has(newTab.openerTabId)) {
     await enableIphoneMode(newTab.id);
   }
 });
