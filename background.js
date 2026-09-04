@@ -21,6 +21,32 @@ async function getUniqueRuleId() {
   return id;
 }
 
+// ページのJS環境（MAINワールド）に直接注入（CSPエラーを完全回避）
+async function injectUAScript(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tabId, allFrames: true },
+      injectImmediately: true,
+      world: "MAIN",
+      func: (ua) => {
+        const defineProp = (obj, prop, val) => {
+          try {
+            Object.defineProperty(obj, prop, { get: () => val, configurable: true });
+          } catch (e) {}
+        };
+        defineProp(navigator, 'userAgent', ua);
+        defineProp(navigator, 'appVersion', ua.replace('Mozilla/', ''));
+        defineProp(navigator, 'platform', 'iPhone');
+        defineProp(navigator, 'maxTouchPoints', 5);
+        if (navigator.userAgentData) {
+          defineProp(navigator, 'userAgentData', undefined);
+        }
+      },
+      args: [IPHONE_UA]
+    });
+  } catch (e) {}
+}
+
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
   await disableIphoneMode(tabId);
@@ -69,7 +95,7 @@ async function disableIphoneMode(tabId) {
   updateTabBadge(tabId);
 }
 
-// アイコンクリック切り替え
+// アイコンクリック切り替え（通信ルールの反映完了を確実に待ってからリロード）
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
   if (activeTabIds.has(tab.id)) {
@@ -80,15 +106,14 @@ chrome.action.onClicked.addListener(async (tab) => {
   chrome.tabs.reload(tab.id);
 });
 
-// content.js からの判定問い合わせに応答
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === "checkIphoneMode" && sender.tab) {
-    sendResponse({ isIphone: activeTabIds.has(sender.tab.id) });
+// ナビゲーション開始（HTML取得直後・DOM生成前）の最速タイミングで注入
+chrome.webNavigation.onCommitted.addListener((details) => {
+  if (activeTabIds.has(details.tabId)) {
+    injectUAScript(details.tabId);
   }
-  return true;
 });
 
-// イベント監視
+// タブ状態管理
 chrome.tabs.onActivated.addListener((activeInfo) => {
   updateTabBadge(activeInfo.tabId);
 });
