@@ -1,12 +1,15 @@
 {
   "manifest_version": 3,
   "name": "このタブとその子タブだけiPhone化",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "permissions": [
     "activeTab",
     "declarativeNetRequest",
     "scripting",
     "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
   ],
   "action": {
     "default_title": "iPhone表示切り替え"
