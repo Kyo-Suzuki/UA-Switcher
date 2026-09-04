@@ -2,18 +2,14 @@ const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleW
 
 const activeTabIds = new Set();
 const tabToRuleIdMap = new Map();
-let nextRuleId = 1;
 
-// 指定したタブのバッジ状態を明示的に更新する関数
+// バッジ状態の更新
 function updateTabBadge(tabId) {
   if (!tabId) return;
-  
   if (activeTabIds.has(tabId)) {
-    // ONのタブ：個別タブIDに対して「iOS」バッジを付与
     chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
     chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
   } else {
-    // OFFのタブ：バッジをクリア
     chrome.action.setBadgeText({ tabId: tabId, text: "" });
   }
 }
@@ -41,16 +37,27 @@ async function injectUAScript(tabId) {
   } catch (e) {}
 }
 
+// 被らない新しいルールIDを安全に取得する関数
+async function getUniqueRuleId() {
+  const existingRules = await chrome.declarativeNetRequest.getSessionRules();
+  const usedIds = new Set(existingRules.map(r => r.id));
+  let id = 1;
+  while (usedIds.has(id)) {
+    id++;
+  }
+  return id;
+}
+
 // iPhoneモード有効化
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
 
-  if (tabToRuleIdMap.has(tabId)) {
-    await disableIphoneMode(tabId);
-    activeTabIds.add(tabId);
-  }
+  // 既存のこのタブ用ルールがあれば安全に削除
+  await disableIphoneMode(tabId);
+  activeTabIds.add(tabId); // disableで消えるので再保持
 
-  const ruleId = nextRuleId++;
+  // 被らないIDを動的に取得
+  const ruleId = await getUniqueRuleId();
   tabToRuleIdMap.set(tabId, ruleId);
 
   await chrome.declarativeNetRequest.updateSessionRules({
@@ -85,9 +92,11 @@ async function disableIphoneMode(tabId) {
 
   const ruleId = tabToRuleIdMap.get(tabId);
   if (ruleId) {
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [ruleId]
-    });
+    try {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [ruleId]
+      });
+    } catch (e) {}
     tabToRuleIdMap.delete(tabId);
   }
 
@@ -108,12 +117,12 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
-// ★修正核心1：アクティブなタブが切り替わった瞬間に、切り替え先のタブのバッジを強制再描画
+// タブ切り替え時
 chrome.tabs.onActivated.addListener((activeInfo) => {
   updateTabBadge(activeInfo.tabId);
 });
 
-// ★修正核心2：タブの更新・読み込み時にも確実にバッジを維持
+// タブ更新時
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   updateTabBadge(tabId);
   if (activeTabIds.has(tabId) && changeInfo.status === 'loading') {
