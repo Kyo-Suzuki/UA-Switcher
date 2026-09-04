@@ -104,8 +104,8 @@ async function injectUAScript(tabId, frameId = 0) {
           }
         }
 
-        // デバッグパネルの表示
-        if (config.debugOverlay) {
+        // デバッグパネルの表示（メインフレームのみ）
+        if (config.debugOverlay && window.self === window.top) {
           const div = document.createElement('div');
           div.id = 'ua-debug-overlay';
           div.style.cssText = `
