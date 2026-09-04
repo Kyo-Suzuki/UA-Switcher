@@ -1,4 +1,9 @@
-const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+// デフォルト設定
+const DEFAULT_SETTINGS = {
+  uaString: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+  viewWidth: "390",
+  viewHeight: "844"
+};
 
 const activeTabIds = new Set();
 
@@ -48,25 +53,76 @@ async function updateTabBadge(tabId) {
 // JS注入処理（MAINワールド）
 async function injectUAScript(tabId, frameId = 0) {
   try {
+    // ストレージから現在の設定を取得
+    const settings = await chrome.storage.sync.get({
+      uaString: DEFAULT_SETTINGS.uaString,
+      viewWidth: DEFAULT_SETTINGS.viewWidth,
+      viewHeight: DEFAULT_SETTINGS.viewHeight,
+      debugOverlay: false
+    });
+
     await chrome.scripting.executeScript({
       target: { tabId: tabId, frameIds: [frameId] },
       injectImmediately: true,
       world: "MAIN",
-      func: (ua) => {
+      func: (config) => {
         const defineProp = (obj, prop, val) => {
           try {
             Object.defineProperty(obj, prop, { get: () => val, configurable: true });
           } catch (e) {}
         };
-        defineProp(navigator, 'userAgent', ua);
-        defineProp(navigator, 'appVersion', ua.replace('Mozilla/', ''));
+
+        // UAの偽装
+        defineProp(navigator, 'userAgent', config.uaString);
+        defineProp(navigator, 'appVersion', config.uaString.replace('Mozilla/', ''));
         defineProp(navigator, 'platform', 'iPhone');
         defineProp(navigator, 'maxTouchPoints', 5);
         if (navigator.userAgentData) {
           defineProp(navigator, 'userAgentData', undefined);
         }
+
+        // 画面サイズの偽装
+        const w = parseInt(config.viewWidth, 10) || window.innerWidth;
+        const h = parseInt(config.viewHeight, 10) || window.innerHeight;
+        
+        defineProp(window, 'innerWidth', w);
+        defineProp(window, 'innerHeight', h);
+        defineProp(window, 'outerWidth', w);
+        defineProp(window, 'outerHeight', h);
+        defineProp(screen, 'width', w);
+        defineProp(screen, 'height', h);
+        defineProp(screen, 'availWidth', w);
+        defineProp(screen, 'availHeight', h);
+        
+        if (window.visualViewport) {
+          // visualViewportは読み取り専用プロパティが多く、直接のdefinePropertyが効かない場合があるため
+          // 可能な限り試みる
+          try {
+            Object.defineProperty(window.visualViewport, 'width', { get: () => w, configurable: true });
+            Object.defineProperty(window.visualViewport, 'height', { get: () => h, configurable: true });
+          } catch(e) {}
+        }
+
+        // デバッグパネルの表示
+        if (config.debugOverlay) {
+          const div = document.createElement('div');
+          div.id = 'ua-debug-overlay';
+          div.style.cssText = `
+            position: fixed; top: 10px; right: 10px; z-index: 999999;
+            background: rgba(0,0,0,0.8); color: white; padding: 10px;
+            border-radius: 8px; font-family: monospace; font-size: 12px;
+            pointer-events: none; line-height: 1.4; box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+          `;
+          div.innerHTML = `
+            <div style="font-weight:bold; color:#ff3b30; margin-bottom:5px;">UA-Debug Mode</div>
+            <div>UA: ${config.uaString.substring(0, 50)}...</div>
+            <div>Size: ${w} x ${h}</div>
+            <div style="font-size:10px; color:#aaa; margin-top:5px;">Check Network tab for HTTP Header</div>
+          `;
+          document.body.appendChild(div);
+        }
       },
-      args: [IPHONE_UA]
+      args: [settings]
     });
   } catch (e) {
     // コンテキスト消失等のエラーは無視

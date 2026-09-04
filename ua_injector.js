@@ -5,7 +5,6 @@
 (async () => {
   try {
     // background.js に注入リクエストを送信
-    // sender.tab.id は background 側で取得可能なため、ここではメッセージタイプのみ送信
     await chrome.runtime.sendMessage({
       type: "REQUEST_UA_INJECTION"
     });

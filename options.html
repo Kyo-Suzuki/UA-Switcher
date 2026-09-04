@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>UAカスタマイズ設定</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      padding: 20px;
+      background-color: #f5f5f7;
+      color: #1d1d1f;
+    }
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      background: white;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+    h1 {
+      font-size: 24px;
+      margin-bottom: 20px;
+      text-align: center;
+    }
+    .section {
+      margin-bottom: 25px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #eee;
+    }
+    .section:last-child {
+      border-bottom: none;
+    }
+    label {
+      display: block;
+      font-weight: bold;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      box-sizing: border-box;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    textarea {
+      height: 80px;
+      resize: vertical;
+    }
+    .row {
+      display: flex;
+      gap: 15px;
+    }
+    .row > div {
+      flex: 1;
+    }
+    .checkbox-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .checkbox-group input {
+      width: 18px;
+      height: 18px;
+    }
+    .btn-save {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      background-color: #0071e3;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn-save:hover {
+      background-color: #0077ed;
+    }
+    .status {
+      text-align: center;
+      margin-top: 15px;
+      font-size: 14px;
+      color: #86868b;
+      height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>UAカスタマイズ設定</h1>
+    
+    <div class="section">
+      <label for="uaString">ユーザーエージェント (User-Agent)</label>
+      <textarea id="uaString" placeholder="Mozilla/5.0 ..."></textarea>
+    </div>
+
+    <div class="section">
+      <label>画面サイズ偽装 (Viewport Size)</label>
+      <div class="row">
+        <div>
+          <label for="viewWidth">幅 (Width px)</label>
+          <input type="text" id="viewWidth" placeholder="390">
+        </div>
+        <div>
+          <label for="viewHeight">高さ (Height px)</label>
+          <input type="text" id="viewHeight" placeholder="844">
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <label class="checkbox-group">
+        <input type="checkbox" id="debugOverlay">
+        <span>デバッグ情報を画面に表示する</span>
+      </label>
+    </div>
+
+    <button id="saveBtn" class="btn-save">設定を保存</button>
+    <div id="status" class="status"></div>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

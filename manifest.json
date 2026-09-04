@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "このタブだけiPhone化",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "permissions": [
     "activeTab",
     "declarativeNetRequest",
     "scripting",
     "tabs",
-    "webNavigation"
+    "webNavigation",
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -25,5 +26,9 @@
       "run_at": "document_start",
       "all_frames": true
     }
-  ]
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }
