@@ -16,10 +16,23 @@ const readyPromise = (async () => {
   }
 })();
 
-// バッジ状態の更新
-function updateTabBadge(tabId) {
+// 指定したタブにDNRセッションルールが存在するか確認する（正本判定）
+async function isTabActive(tabId) {
+  if (!tabId) return false;
+  try {
+    const rules = await chrome.declarativeNetRequest.getSessionRules();
+    return rules.some(r => r.id === tabId);
+  } catch (e) {
+    console.error(`[isTabActive] ルール取得失敗 (tabId: ${tabId}):`, e);
+    return false;
+  }
+}
+
+// バッジ状態の更新（正本判定に基づく）
+async function updateTabBadge(tabId) {
   if (!tabId) return;
-  if (activeTabIds.has(tabId)) {
+  const active = await isTabActive(tabId);
+  if (active) {
     chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
     chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
   } else {
@@ -87,11 +100,11 @@ async function enableIphoneMode(tabId) {
 
     // DNR更新成功時のみ Set を更新
     activeTabIds.add(tabId);
-    updateTabBadge(tabId);
+    await updateTabBadge(tabId);
   } catch (e) {
     console.error(`[enableIphoneMode] DNRルールの更新失敗 (tabId: ${tabId}):`, e);
     activeTabIds.delete(tabId);
-    updateTabBadge(tabId);
+    await updateTabBadge(tabId);
   }
 }
 
@@ -108,7 +121,7 @@ async function disableIphoneMode(tabId) {
   }
 
   activeTabIds.delete(tabId);
-  updateTabBadge(tabId);
+  await updateTabBadge(tabId);
 }
 
 // アイコンクリック切り替え
@@ -116,7 +129,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
   await readyPromise;
 
-  if (activeTabIds.has(tab.id)) {
+  if (await isTabActive(tab.id)) {
     await disableIphoneMode(tab.id);
   } else {
     await enableIphoneMode(tab.id);
@@ -137,7 +150,7 @@ chrome.webNavigation.onCommitted.addListener(async (details) => {
 // タブ更新時（バックアップ注入 & バッジ更新）
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   await readyPromise;
-  updateTabBadge(tabId);
+  await updateTabBadge(tabId);
 
   if (activeTabIds.has(tabId) && (changeInfo.status === 'loading' || changeInfo.url)) {
     // サブフレーム等も含めたメインウィンドウ側の注入
@@ -148,7 +161,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 // タブ切り替え（アクティブ化）時バッジ更新
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   await readyPromise;
-  updateTabBadge(activeInfo.tabId);
+  await updateTabBadge(activeInfo.tabId);
 });
 
 // 子タブ継承（リンク遷移時）
