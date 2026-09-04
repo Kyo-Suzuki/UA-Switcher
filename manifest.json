@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "このタブだけiPhone化",
-  "version": "0.0.1",
+  "name": "このタブとその子タブだけiPhone化",
+  "version": "0.0.2",
   "permissions": [
     "activeTab",
     "declarativeNetRequest",
-    "scripting"
+    "scripting",
+    "tabs"
   ],
   "action": {
-    "default_title": "このタブをiPhone化"
+    "default_title": "iPhone表示切り替え"
   },
   "background": {
     "service_worker": "background.js"
