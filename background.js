@@ -21,11 +21,11 @@ async function getUniqueRuleId() {
   return id;
 }
 
-// ページのJS環境（MAINワールド）に直接注入（CSPエラーを完全回避）
-async function injectUAScript(tabId) {
+// JS注入関数（allFrames & frameId対応）
+async function injectUAScript(tabId, frameId = 0) {
   try {
     await chrome.scripting.executeScript({
-      target: { tabId: tabId, allFrames: true },
+      target: { tabId: tabId, frameIds: [frameId] },
       injectImmediately: true,
       world: "MAIN",
       func: (ua) => {
@@ -34,6 +34,7 @@ async function injectUAScript(tabId) {
             Object.defineProperty(obj, prop, { get: () => val, configurable: true });
           } catch (e) {}
         };
+        // navigator直下およびプロトタイプチェーンの両方を確実に上書き
         defineProp(navigator, 'userAgent', ua);
         defineProp(navigator, 'appVersion', ua.replace('Mozilla/', ''));
         defineProp(navigator, 'platform', 'iPhone');
@@ -44,8 +45,27 @@ async function injectUAScript(tabId) {
       },
       args: [IPHONE_UA]
     });
-  } catch (e) {}
+  } catch (e) {
+    // 画面がまだ準備できていないタイミング等のエラーは無視
+  }
 }
+
+// 1. ナビゲーション確定時（最速タイミング）
+chrome.webNavigation.onCommitted.addListener((details) => {
+  if (activeTabIds.has(details.tabId)) {
+    injectUAScript(details.tabId, details.frameId);
+  }
+});
+
+// 2. タブ更新・読み込み中（onCommittedを取りこぼした場合のバックアップ）
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  updateTabBadge(tabId);
+  
+  // loadingが始まった瞬間、およびURL変更時に確実にJSを再注入
+  if (activeTabIds.has(tabId) && (changeInfo.status === 'loading' || changeInfo.url)) {
+    injectUAScript(tabId, 0);
+  }
+});
 
 async function enableIphoneMode(tabId) {
   activeTabIds.add(tabId);
