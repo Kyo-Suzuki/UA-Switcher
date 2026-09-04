@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "UA Switcher",
   "description": "ブラウザのユーザーエージェント（UA）を簡単に切り替えることができる拡張機能です。",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "permissions": [
     "activeTab",
     "declarativeNetRequest",
