@@ -31,12 +31,17 @@ async function isTabActive(tabId) {
 // バッジ状態の更新（正本判定に基づく）
 async function updateTabBadge(tabId) {
   if (!tabId) return;
-  const active = await isTabActive(tabId);
-  if (active) {
-    chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
-    chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
-  } else {
-    chrome.action.setBadgeText({ tabId: tabId, text: "" });
+  try {
+    const active = await isTabActive(tabId);
+    if (active) {
+      await chrome.action.setBadgeText({ tabId: tabId, text: "iOS" });
+      await chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#FF3B30" });
+    } else {
+      await chrome.action.setBadgeText({ tabId: tabId, text: "" });
+    }
+  } catch (e) {
+    // 非同期待機中にタブが閉じられた場合などのエラーは無視する
+    console.debug(`[updateTabBadge] タブ ${tabId} の更新に失敗しました（既に閉じられた可能性があります）`);
   }
 }
 
